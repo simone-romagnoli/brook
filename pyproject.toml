@@ -5,8 +5,6 @@ description = "Wake-word voice dictation for Linux/KDE"
 requires-python = ">=3.11"
 dependencies = [
     "vosk==0.3.45",
-    "faster-whisper==1.2.1",
-    "av<19",
     "numpy>=2",
     "PySide6-Essentials==6.9.3",
     "sherpa-onnx==2.0.4",

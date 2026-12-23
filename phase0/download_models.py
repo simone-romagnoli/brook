@@ -1,4 +1,4 @@
-"""Download the Vosk, Whisper and Nemotron models. The only script that uses the network."""
+"""Download the Vosk and Nemotron models. The only script that uses the network."""
 
 import hashlib
 import shutil
@@ -8,14 +8,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from faster_whisper import download_model
-
 from common import MODELS, NEMOTRON, VOSK_MODEL
 
 VOSK_URL = f"https://alphacephei.com/vosk/models/{VOSK_MODEL.name}.zip"
 # The publisher lists no checksum: this is the hash of the archive downloaded on 2026-12-23.
 VOSK_SHA256 = "9ec65e75861d1c6c2e457cccd932705340dcdf233f5b239f00733b4de0bf3267"
-WHISPER_MODELS = ("tiny", "base", "small")
 # NVIDIA Nemotron 3.5 ASR streaming multilingual (OpenMDW-1.1), 475 MB, sherpa-onnx export.
 NEMOTRON_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
                 f"{NEMOTRON.name}.tar.bz2")
@@ -54,7 +51,7 @@ def download_nemotron(temp):
 MODELS.mkdir(parents=True, exist_ok=True)
 # Everything is downloaded into a temporary directory and renamed at the end,
 # so an existing target is always complete.
-for target in [VOSK_MODEL, *(MODELS / f"whisper-{name}" for name in WHISPER_MODELS), NEMOTRON]:
+for target in [VOSK_MODEL, NEMOTRON]:
     if target.exists():
         print(f"Already present: {target}")
         continue
@@ -66,9 +63,6 @@ for target in [VOSK_MODEL, *(MODELS / f"whisper-{name}" for name in WHISPER_MODE
             with zipfile.ZipFile(archive) as zipped:
                 zipped.extractall(temp)
             Path(temp, VOSK_MODEL.name).rename(target)
-        elif target == NEMOTRON:
-            download_nemotron(temp)
         else:
-            download_model(target.name.removeprefix("whisper-"), output_dir=f"{temp}/model")
-            Path(temp, "model").rename(target)
+            download_nemotron(temp)
     print(f"Saved: {target}")

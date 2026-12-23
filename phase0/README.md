@@ -21,11 +21,7 @@ uv run phase0/keywords.py record
 uv run phase0/keywords.py evaluate    # asks to delete the recordings at the end
 uv run phase0/keywords.py delete      # if you kept them
 
-# 4. Speed (records a 5 s and a 10 s sentence, then deletes them).
-#    Close what you can first: low free RAM distorts the timings.
-uv run phase0/speed.py
-
-# 5. Live transcription with Nemotron: speak, text appears as you go, Ctrl+C to stop.
+# 4. Live transcription with Nemotron: speak, text appears as you go, Ctrl+C to stop.
 uv run phase0/live.py                 # --threads N, --language it|en|auto
 uv run phase0/live.py --wav FILE.wav  # 16 kHz mono 16-bit
 ```

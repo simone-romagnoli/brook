@@ -191,23 +191,23 @@ XWayland. Imposta `WindowStaysOnTopHint`, `FramelessWindowHint`, `Tool`,
 File `~/.config/brook/config.toml`, creato con questi valori se manca:
 
 ```toml
-[parole]
-inizio = "brook start"
-fine = "brook stop"
+[keywords]
+start = "brook start"
+stop = "brook stop"
 
-[trascrizione]
-lingua = "it"
-thread = 4
+[transcription]
+language = "it"
+threads = 4
 
 [audio]
-dispositivo = ""         # vuoto = microfono predefinito
+device = ""              # vuoto = microfono predefinito
 
-[scrittura]
-metodo = "auto"          # auto, xdotool, kwin-type, incolla
+[typing]
+method = "auto"          # auto, xdotool, kwin-type, paste
 
-[interfaccia]
-mostra_barretta = true
-acceso_all_avvio = true
+[ui]
+show_bar = true
+on_at_startup = true
 ```
 
 Con valori non validi, indica la riga sbagliata e cosa ci si aspetta.
