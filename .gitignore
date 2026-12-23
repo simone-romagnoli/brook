@@ -1,0 +1,47 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.cache/
+uv.lock
+
+
+# IDEs
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+
+# Downloaded models
+models/
+vosk-model-*/
+
+# Audio recordings (never commit voice)
+recordings/
+*.wav
+*.raw
+*.pcm
+
+# Logs and secrets
+*.log
+.env
+.env.*
+
+# Tool output
+graphify-out/
+
+# OS junk
+.DS_Store
+Thumbs.db
+.directory
+.Trash-*/
