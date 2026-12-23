@@ -5,7 +5,7 @@ on this PC. Run them from the repository root, after `uv sync`.
 
 | Script | What it is for |
 |---|---|
-| `download_models.py` | **Required to install brook.** Downloads the keyword and speech models to `~/.local/share/brook/models`, checking their SHA-256. |
+| `download_models.py` | Run by `install.sh`. Downloads the keyword and speech models to `~/.local/share/brook/models`, checking their SHA-256. |
 | `mic_check.py` | Records 5 s, prints the levels and a verdict, plays it back. Nothing is saved. |
 | `keywords.py` | Measures missed and false "brook start" / "brook stop" on your own voice. |
 | `live.py` | Prints a live transcription, with speed and memory figures. |

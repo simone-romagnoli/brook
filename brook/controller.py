@@ -34,7 +34,8 @@ def appearance(state, error):
 def check_models():
     for model in (VOSK_MODEL, NEMOTRON):
         if not model.is_dir():
-            raise SystemExit(f"Model missing: {model}\nRun: uv run diagnostics/download_models.py")
+            raise SystemExit(f"Model missing: {model}\nRun ./install.sh in the brook folder, or "
+                             "uv run diagnostics/download_models.py")
 
 
 def keyword_recognizers(start, stop):

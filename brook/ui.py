@@ -7,7 +7,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRectF, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -15,6 +15,7 @@ from PySide6.QtGui import (
     QIcon,
     QPainter,
     QPainterPath,
+    QPen,
     QPixmap,
 )
 from PySide6.QtSvg import QSvgRenderer
@@ -32,14 +33,14 @@ from brook import config, ipc
 from brook.controller import Controller, appearance
 
 LOGO = Path(__file__).parent / "assets/logo.svg"
-WIDTH, HEIGHT = 220, 34
+WIDTH, HEIGHT = 268, 44
 STYLE = """
-QLabel { color: white; font-size: 12px; }
-QPushButton { color: white; background: #444444; border: none; border-radius: 4px;
-              font-size: 11px; min-height: 24px; max-height: 24px; }
+QLabel { color: white; font-size: 13px; }
+QPushButton { color: white; background: #444444; border: none; border-radius: 5px;
+              font-size: 12px; min-height: 28px; max-height: 28px; }
 QPushButton:hover { background: #666666; }
 QPushButton:disabled { color: #777777; }
-QPushButton#close { color: #e74c3c; background: transparent; font-size: 18px; font-weight: bold; }
+QPushButton#close { color: #e74c3c; background: transparent; font-size: 21px; font-weight: bold; }
 QPushButton#close:hover { color: white; background: #e74c3c; }
 """
 
@@ -60,20 +61,21 @@ class Bar(QWidget):
         self.grabbed = None  # where the drag started, relative to the window
 
         logo = QLabel()
-        logo.setPixmap(icon().pixmap(28, 28))
-        self.language = self._button(26, "Dictation language (from the next dictation)",
+        logo.setPixmap(icon().pixmap(32, 32))
+        self.language = self._button(30, "Dictation language (from the next dictation)",
                                      self._toggle_language)
         self.dot = QLabel()
         self.dot.setFixedSize(10, 10)
         self.label = QLabel()
-        self.power = self._button(22, "", lambda: controller.switch(not controller.wanted))
-        close = self.close_button = self._button(18, "Hide bar (click the tray icon to show it)",
+        self.power = self._button(28, "", lambda: controller.switch(not controller.wanted))
+        self.power.setIconSize(QSize(20, 20))
+        close = self.close_button = self._button(22, "Hide bar (click the tray icon to show it)",
                                                  self.hide)
         close.setObjectName("close")
         close.setText("\u00d7")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 0, 5, 0)
-        layout.setSpacing(4)
+        layout.setContentsMargins(10, 4, 10, 4)
+        layout.setSpacing(6)
         for widget in (logo, self.language, self.dot):
             layout.addWidget(widget)
         layout.addWidget(self.label, 1)
@@ -106,8 +108,11 @@ class Bar(QWidget):
         self.label.setText(text)
         self.label.setToolTip(controller.error[1] if controller.error else text)
         self.language.setText("A" if controller.language == "auto" else controller.language.upper())
-        self.power.setText("\u25a0" if controller.wanted else "\u25b6")  # stop / play
-        self.power.setToolTip("Turn listening off" if controller.wanted else "Turn listening on")
+        # The icon shows the state; tooltip and accessible name say what a click does.
+        self.power.setIcon(microphone_icon(muted=not controller.wanted))
+        action = "Turn listening off" if controller.wanted else "Turn listening on"
+        self.power.setToolTip(action)
+        self.power.setAccessibleName(action)
         self.power.setEnabled(not controller.failed)
 
     def _place(self):
@@ -123,7 +128,7 @@ class Bar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(30, 30, 30, 235))
-        painter.drawRoundedRect(self.rect(), 9, 9)
+        painter.drawRoundedRect(self.rect(), 11, 11)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -162,6 +167,30 @@ def icon():
         painter.end()
         result.addPixmap(pixmap)
     return result
+
+
+def microphone_icon(muted):
+    """A white microphone, struck through in red when muted."""
+    pixmap = QPixmap(40, 40)  # twice the icon size, for high-DPI screens
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("white"))
+    painter.drawRoundedRect(QRectF(14, 3, 12, 22), 6, 6)  # capsule
+    pen = QPen(QColor("white"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawArc(QRectF(9, 9, 22, 22), 180 * 16, 180 * 16)  # holder, angles in 1/16 deg
+    painter.drawLine(20, 31, 20, 36)
+    painter.drawLine(13, 36, 27, 36)
+    if muted:
+        pen.setColor(QColor("#e74c3c"))
+        pen.setWidth(4)
+        painter.setPen(pen)
+        painter.drawLine(7, 5, 33, 35)
+    painter.end()
+    return QIcon(pixmap)
 
 
 def open_configuration(controller):
@@ -249,5 +278,5 @@ def run():
     controller.close()
     server.close()
     if restart:
-        os.execv(sys.executable, [sys.executable, "-m", "brook"])
+        os.execv(sys.executable, [sys.executable, "-P", "-m", "brook"])  # same process for systemd
     return 0

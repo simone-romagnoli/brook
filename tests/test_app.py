@@ -77,8 +77,20 @@ class SocketTest(unittest.TestCase):
     def test_launch_waits_for_an_instance_started_at_the_same_time(self):
         other = mock.Mock(poll=lambda: ipc.ALREADY_RUNNING_STATUS)  # our child gave up
         with mock.patch("subprocess.Popen", return_value=other), \
+                mock.patch.object(app_main, "SERVICE", self.path.with_name("none")), \
                 mock.patch("brook.ipc.send", side_effect=[None, None, "Loading..."]):
             self.assertEqual(app_main.launch(), "Loading...")
+
+    def test_launch_uses_the_installed_service(self):
+        unit = self.path.with_name("brook.service")
+        unit.touch()
+        with mock.patch.object(app_main, "SERVICE", unit), \
+                mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)) as run, \
+                mock.patch("subprocess.Popen") as popen, \
+                mock.patch("brook.ipc.send", side_effect=[None, "Loading..."]):
+            self.assertEqual(app_main.launch(), "Loading...")
+        popen.assert_not_called()
+        self.assertEqual([c.args[0][2] for c in run.call_args_list], ["reset-failed", "start"])
 
 
 class MappingTest(unittest.TestCase):
@@ -212,7 +224,7 @@ class BarTest(unittest.TestCase):
         controller.on_change = bar.changed.emit
         self.assertEqual(ui.reply(controller, "status"), "Loading...")
         self.assertEqual((bar.label.text(), bar.language.text()), ("One moment...", "IT"))
-        self.assertEqual((bar.width(), bar.height()), (220, 34))
+        self.assertEqual((bar.width(), bar.height()), (268, 44))
 
         # A change from another thread reaches the widgets through the Qt queue.
         thread = threading.Thread(target=controller._state, args=(State.DICTATING,))
@@ -231,6 +243,9 @@ class BarTest(unittest.TestCase):
         bar.power.click()
         self.assertFalse(controller.wanted)
         self.assertEqual(bar.power.toolTip(), "Turn listening on")
+        self.assertEqual(bar.power.accessibleName(), "Turn listening on")
+        self.assertNotEqual(ui.microphone_icon(True).pixmap(40).toImage(),
+                            ui.microphone_icon(False).pixmap(40).toImage())
 
         # "x" only hides the bar; a left click on the tray icon brings it back.
         bar.show()

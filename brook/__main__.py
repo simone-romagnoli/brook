@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import wave
+from pathlib import Path
 
 import numpy as np
 
@@ -32,6 +33,7 @@ from brook.transcribe import Transcriber
 
 __all__ = ["NEMOTRON", "VOSK_MODEL", "Background", "keyword_recognizers", "speech_model"]
 LAUNCH_SECONDS = 10
+SERVICE = Path.home() / ".config/systemd/user/brook.service"  # from install.sh
 
 
 def status(state):
@@ -112,15 +114,31 @@ def command(name):
     return 1 if answer.startswith("Error:") else 0
 
 
+def start_service():
+    """Start the installed systemd service; False if that is not possible."""
+    if not SERVICE.is_file():
+        return False
+    try:
+        for action in ("reset-failed", "start"):  # reset: it may have given up restarting
+            done = subprocess.run(["systemctl", "--user", action, SERVICE.name],
+                                  capture_output=True, timeout=LAUNCH_SECONDS, check=False)
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return done.returncode == 0
+
+
 def launch():
-    """Start the application on its own and switch listening on."""
-    application = subprocess.Popen(
-        [sys.executable, "-m", "brook"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, start_new_session=True)
+    """Start the application (as the service, if installed) and switch listening on."""
+    application = None
+    if not start_service():
+        application = subprocess.Popen(
+            [sys.executable, "-P", "-m", "brook"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     deadline = time.monotonic() + LAUNCH_SECONDS
     # Another instance starting at the same time holds the lock before it answers.
     while (time.monotonic() < deadline
-           and application.poll() in (None, ipc.ALREADY_RUNNING_STATUS)):
+           and (application is None
+                or application.poll() in (None, ipc.ALREADY_RUNNING_STATUS))):
         if (answer := ipc.send("start")) is not None:
             return answer
         time.sleep(0.1)
