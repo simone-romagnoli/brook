@@ -16,12 +16,13 @@ RETRY_SECONDS = 1
 class Microphone:
     """Deliver 100 ms blocks to `put` from a thread, restarting parec if it dies or stalls."""
 
-    def __init__(self, put, device=""):
+    def __init__(self, put, device="", on_lost=lambda lost: None):
         if not shutil.which("parec"):
             raise SystemExit("parec not found. Install it with: sudo apt install pulseaudio-utils")
         self.command = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1",
                         "--latency-msec=100", *([f"--device={device}"] if device else [])]
         self.put = put
+        self.on_lost = on_lost
         self.closed = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -39,6 +40,7 @@ class Microphone:
                         if lost:
                             print("Microphone is back.", file=sys.stderr, flush=True)
                             lost = False
+                            self.on_lost(False)
                         self.put(block)
                 finally:
                     process.kill()
@@ -48,6 +50,7 @@ class Microphone:
             if not (self.closed.is_set() or lost):
                 print(f"Microphone lost{reason}, retrying...", file=sys.stderr, flush=True)
                 lost = True
+                self.on_lost(True)
             self.closed.wait(RETRY_SECONDS)
 
     def _blocks(self, pipe):

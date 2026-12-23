@@ -17,11 +17,14 @@ SECONDS_PER_CHARACTER = 0.05
 
 
 def writer(method, terminal=False):
-    """Return write(text), which sanitizes and then prints or types. Exit if it cannot."""
+    """Return write(text), which sanitizes and then prints or types. Exit if it cannot.
+
+    write returns None, or a description (never the text) of what went wrong.
+    """
     send = _print if terminal else _window_typer(method)
 
     def write(text):
-        send(sanitize(text))
+        return send(sanitize(text))
 
     return write
 
@@ -69,17 +72,20 @@ def _xdotool(text):
     3.20160805 never switches it on again.
     """
     caps_lock = _caps_lock_on()
+    restore_problem = None
     try:
-        _type(text.upper() if caps_lock else text)
+        problem = _type(text.upper() if caps_lock else text)
     finally:  # also after a failure: xdotool may have stopped halfway
         if caps_lock and _caps_lock_on() is False:
             # The only keys ever pressed besides `type`: fixed here, never from the text.
-            _run(["keydown", "Caps_Lock", "keyup", "Caps_Lock"], "Caps Lock was left off")
+            restore_problem = _run(["keydown", "Caps_Lock", "keyup", "Caps_Lock"],
+                                   "Caps Lock was left off")
+    return problem or restore_problem
 
 
 def _type(text):
     # Line breaks, which `type` would turn into Return, are already spaces.
-    _run(["type", "--clearmodifiers", "--file", "-"], "some words are missing",
+    return _run(["type", "--clearmodifiers", "--file", "-"], "some words are missing",
          text.encode(), SECONDS_PER_CHARACTER * len(text))
 
 
@@ -99,5 +105,7 @@ def _run(arguments, consequence, data=None, extra_seconds=0):
     except OSError as error:
         problem = f"xdotool could not run: {error.strerror}"
     if problem:  # not retried: part of the text may be there already
-        print(f"\nTyping failed ({problem}): {consequence}.", file=sys.stderr,
-              flush=True)
+        message = f"Typing failed ({problem}): {consequence}."
+        print(f"\n{message}", file=sys.stderr, flush=True)
+        return message
+    return None

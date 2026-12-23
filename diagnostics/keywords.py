@@ -22,7 +22,7 @@ CLIPS = RECORDINGS / "keywords"
 
 def load_model():
     if not VOSK_MODEL.is_dir():
-        raise SystemExit("Vosk model missing. Run: uv run phase0/download_models.py")
+        raise SystemExit("Vosk model missing. Run: uv run diagnostics/download_models.py")
     vosk.SetLogLevel(-1)
     return vosk.Model(str(VOSK_MODEL))
 
@@ -105,7 +105,7 @@ def record():
 def evaluate():
     speech_file = CLIPS / "speech.wav"
     if not speech_file.exists():
-        raise SystemExit("No complete recording. Run: uv run phase0/keywords.py record")
+        raise SystemExit("No complete recording. Run: uv run diagnostics/keywords.py record")
     model = load_model()
     clips = {kind: [load_wav(p) + bytes(BYTES_PER_SECOND) for p in sorted(CLIPS.glob(f"{kind}_*.wav"))]
              for kind in ("start", "stop")}
@@ -139,7 +139,7 @@ def delete(ask=False):
     if not RECORDINGS.exists():
         print("No recordings to delete.")
     elif ask and input("\nDelete all recordings now? [Y/n] ").strip().lower() == "n":
-        print("Kept. Delete them later with: uv run phase0/keywords.py delete")
+        print("Kept. Delete them later with: uv run diagnostics/keywords.py delete")
     else:
         shutil.rmtree(RECORDINGS)
         print("Recordings deleted.")

@@ -69,8 +69,6 @@ Note utili:
 
 - Versioni fissate in `pyproject.toml`, installate su Python 3.13:
   `vosk==0.3.45`, `sherpa-onnx==2.0.4`, `PySide6-Essentials==6.9.3`, `numpy>=2`.
-  `faster-whisper==1.2.1` e `av<19` servono solo agli script della fase 0:
-  l'applicazione non li usa.
 - Modello: `sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11`
   (download 475 MB, licenza OpenMDW-1.1), con SHA-256 verificato.
 - Passa a sherpa-onnx array numpy `float32`, non file.

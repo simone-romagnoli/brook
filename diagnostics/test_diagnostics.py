@@ -1,4 +1,4 @@
-"""Self-check without microphone or window: uv run phase0/test_phase0.py"""
+"""Self-check without microphone or window: uv run diagnostics/test_diagnostics.py"""
 
 import json
 

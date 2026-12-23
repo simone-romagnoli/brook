@@ -17,7 +17,7 @@ BLOCK_SECONDS = 0.1
 
 def load(threads):
     if not NEMOTRON.is_dir():
-        raise SystemExit("Nemotron model missing. Run: uv run phase0/download_models.py")
+        raise SystemExit("Nemotron model missing. Run: uv run diagnostics/download_models.py")
     return sherpa_onnx.OnlineRecognizer.from_transducer(
         tokens=str(NEMOTRON / "tokens.txt"),
         encoder=str(NEMOTRON / "encoder.int8.onnx"),

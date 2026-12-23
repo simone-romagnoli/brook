@@ -1,4 +1,4 @@
-"""Paths and microphone helpers shared by the Phase 0 scripts."""
+"""Paths and microphone helpers shared by the diagnostic scripts."""
 
 import shutil
 import subprocess
