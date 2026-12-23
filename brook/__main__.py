@@ -1,4 +1,4 @@
-"""Run the dictation engine, printing the text to the terminal: python -m brook"""
+"""Dictate into the focused window: python -m brook"""
 
 import argparse
 import queue
@@ -13,10 +13,10 @@ from pathlib import Path
 import sherpa_onnx
 import vosk
 
-from brook import config
+from brook import config, typist
 from brook.audio import BLOCK_BYTES, RATE, Microphone
 from brook.engine import Engine
-from brook.transcribe import Transcriber, sanitize
+from brook.transcribe import Transcriber
 
 MODELS = Path.home() / ".local/share/brook/models"
 VOSK_MODEL = MODELS / "vosk-model-small-it-0.22"
@@ -49,11 +49,6 @@ def speech_model(threads):
         joiner=str(NEMOTRON / "joiner.int8.onnx"),
         num_threads=threads,
     )
-
-
-def write(text):
-    sys.stdout.write(sanitize(text))  # the only way dictated text leaves the program
-    sys.stdout.flush()
 
 
 def status(state):
@@ -127,12 +122,16 @@ def interrupt(*_):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wav", help="process a 16 kHz mono 16-bit WAV instead of the microphone")
+    parser.add_argument("--terminal", action="store_true",
+                        help="print the text here instead of typing it into the focused window")
+    parser.add_argument("--wav", help="process a 16 kHz mono 16-bit WAV instead of the "
+                        "microphone; implies --terminal")
     args = parser.parse_args()
     try:
         settings = config.load()
     except config.ConfigError as error:
         raise SystemExit(str(error)) from error
+    write = typist.writer(settings["typing"]["method"], args.terminal or bool(args.wav))
     for model in (VOSK_MODEL, NEMOTRON):
         if not model.is_dir():
             raise SystemExit(f"Model missing: {model}\nRun: uv run phase0/download_models.py")

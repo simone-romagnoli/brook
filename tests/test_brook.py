@@ -4,18 +4,21 @@ Most tests use fake recognizers. The last class runs the real models on syntheti
 (ffmpeg's flite voices) and is skipped when either is missing.
 """
 
+import io
 import json
+import os
 import queue
 import subprocess
 import tempfile
 import threading
+import unicodedata
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from brook import __main__ as app
-from brook import config
+from brook import config, typist
 from brook.audio import Microphone
 from brook.engine import Engine, State
 from brook.transcribe import Transcriber, sanitize
@@ -345,10 +348,127 @@ class BackgroundTest(unittest.TestCase):
         worker.stop(None, done)
         self.assertIs(posted.get(timeout=5), done)
 
-    def test_write_cannot_emit_control_characters(self):
-        with mock.patch("sys.stdout") as stdout:
-            app.write("a\nb\r")
-        stdout.write.assert_called_once_with("a b ")
+
+class TypistTest(unittest.TestCase):
+    """A shell script stands for xdotool and records its arguments: nothing is typed."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.log = Path(temp.name, "log")
+        self.fake = Path(temp.name, "xdotool")
+        self.caps = Path(temp.name, "caps")
+        self.caps.write_text("off")
+        self.keys = Path(temp.name, "keys")
+        xset = Path(temp.name, "xset")
+        xset.write_text(f'#!/bin/sh\necho "    00: Caps Lock:   $(cat {self.caps})    01: Num"\n')
+        xset.chmod(0o755)
+        self.script('{ printf "%s\\0" "$LC_ALL" "$@"; cat; printf "\\0"; } >> "$LOG"')
+        patch = mock.patch.dict("os.environ", {
+            "PATH": f"{temp.name}:/usr/bin:/bin", "LOG": str(self.log), "DISPLAY": ":99",
+            "XDG_SESSION_TYPE": "x11", "LC_ALL": "C"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("WAYLAND_DISPLAY", None)
+
+    def script(self, typing):
+        """`typing` is what the fake does for `type`, after switching Caps Lock off."""
+        self.fake.write_text(f"""#!/bin/sh
+case $1 in
+getmouselocation) exit 0;;
+keydown)
+    echo "$*" >> {self.keys}
+    if [ $(cat {self.caps}) = on ]; then echo off; else echo on; fi > {self.caps}
+    exit 0;;
+esac
+echo off > {self.caps}
+{typing}
+""")
+        self.fake.chmod(0o755)
+
+    def calls(self):
+        """The text of each call, after checking the rest of its command line."""
+        fields = self.log.read_bytes().split(b"\0")[:-1]
+        calls = [fields[i:i + 6] for i in range(0, len(fields), 6)]
+        for call in calls:
+            self.assertEqual(call[:5], [b"C.UTF-8", b"type", b"--clearmodifiers", b"--file", b"-"])
+        return [call[5].decode() for call in calls]
+
+    def test_nothing_can_press_enter(self):
+        write = typist.writer("auto")
+        write("".join(map(chr, range(0x3000))) + "\ud800")
+        speech = Transcriber(FakeSpeech((" ciao\n", .1), (" a\r\nb\t", .2)), write,
+                             "brook start", "brook stop", "it")
+        speech.start()
+        speech.audio(silence(1), None)
+        speech.stop(None)
+        texts = self.calls()
+        self.assertEqual(len(texts), 2)
+        for text in texts:
+            bad = [c for c in text if unicodedata.category(c)[0] == "C"
+                   or unicodedata.category(c) in ("Zl", "Zp")]
+            self.assertEqual(bad, [])
+
+    def test_accents_apostrophes_dashes_and_order(self):
+        write = typist.writer("xdotool")
+        texts = ["Perch\u00e9 no? \u00c8 cos\u00ec:", " l'acqua, \u20ac10", " --help"]
+        for text in texts:
+            write(text)
+        self.assertEqual(self.calls(), texts)
+
+    def test_failures_do_not_reveal_the_text(self):
+        write = typist.writer("auto")
+        for body in ("cat >&2; exit 1", "exec sleep 5"):
+            self.script(body)
+            with self.subTest(body), mock.patch("sys.stderr", new=io.StringIO()) as errors, \
+                    mock.patch("brook.typist.TIMEOUT_SECONDS", .2):
+                write("secret")
+                self.assertIn("Typing failed", errors.getvalue())
+                self.assertNotIn("secret", errors.getvalue())
+
+    def test_caps_lock_is_given_back(self):
+        write = typist.writer("auto")
+        write("off stays off")
+        self.assertEqual(self.caps.read_text().strip(), "off")
+        self.assertFalse(self.keys.exists())
+        self.caps.write_text("on")
+        write("ciao")
+        self.assertEqual(self.caps.read_text().strip(), "on")
+        self.assertEqual(self.keys.read_text(), "keydown Caps_Lock keyup Caps_Lock\n")
+        self.assertEqual(self.calls(), ["off stays off", "CIAO"])
+
+    def test_caps_lock_is_given_back_after_a_failure(self):
+        write = typist.writer("auto")
+        for body in ("exit 1", "exec sleep 5"):
+            self.script(body)
+            self.caps.write_text("on")
+            with self.subTest(body), mock.patch("sys.stderr", new=io.StringIO()), \
+                    mock.patch("brook.typist.TIMEOUT_SECONDS", .5):
+                write("ciao")
+                self.assertEqual(self.caps.read_text().strip(), "on")
+
+    def test_terminal_output_never_runs_xdotool(self):
+        with mock.patch("sys.stdout", new=io.StringIO()) as output:
+            typist.writer("paste", terminal=True)("a\nb")
+        self.assertEqual(output.getvalue(), "a b")
+        self.assertFalse(self.log.exists())
+
+    def test_startup_errors(self):
+        for method, environment, expected in (
+                ("paste", {}, "not implemented"), ("kwin-type", {}, "not implemented"),
+                ("auto", {"XDG_SESSION_TYPE": "wayland"}, "Wayland"),
+                ("auto", {"WAYLAND_DISPLAY": "wayland-0"}, "Wayland"),
+                ("xdotool", {"DISPLAY": ""}, "DISPLAY")):
+            with self.subTest(method=method, **environment), \
+                    mock.patch.dict("os.environ", environment), \
+                    self.assertRaisesRegex(SystemExit, expected):
+                typist.writer(method)
+        self.fake.write_text("#!/bin/sh\nexit 1\n")  # an X server that cannot be reached
+        with self.assertRaisesRegex(SystemExit, "Cannot reach the X display"):
+            typist.writer("auto")
+        with mock.patch("shutil.which", return_value=None), \
+                self.assertRaisesRegex(SystemExit, "apt install xdotool"):
+            typist.writer("auto")
 
 
 class ConfigTest(unittest.TestCase):
