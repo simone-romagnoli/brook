@@ -57,7 +57,8 @@ class FakeSpeech:
 
 def transcriber(*script):
     output = []
-    engine = Transcriber(FakeSpeech(*script), output.append, "brook start", "brook stop", "it")
+    engine = Transcriber(FakeSpeech(*script), output.append, "brook start", "brook stop", "brook send", "it",
+                         lambda: None, lambda: None)
     return engine, output
 
 
@@ -178,9 +179,9 @@ class Recorder:
     def audio(self, block, candidate):
         self.calls.append(("audio", len(block) // 2, candidate))
 
-    def stop(self, cut, done):
+    def stop(self, cut, done, send):
         self.calls.append(("stop", cut))
-        self.done = done
+        self.done, self.send = done, send
 
     def discard(self):
         self.calls.append(("discard",))
@@ -189,7 +190,7 @@ class Recorder:
 class EngineTest(unittest.TestCase):
     def setUp(self):
         self.vosk, self.out = FakeVosk(), Recorder()
-        self.engine = Engine("brook start", "brook stop", lambda: self.vosk, self.out)
+        self.engine = Engine("brook start", "brook stop", "brook send", lambda: self.vosk, self.out)
 
     def feed(self, blocks):
         for _ in range(blocks):
@@ -247,6 +248,15 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(self.out.calls), calls)  # no audio after the stop phrase
         self.out.done()
         self.assertEqual(self.engine.state, State.IDLE)
+
+    def test_only_the_send_phrase_asks_for_enter(self):
+        for second, send in (("stop", False), ("send", True)):
+            with self.subTest(second):
+                self.engine.switch_on()
+                self.dictate()
+                self.vosk.final(phrase(second, 0))
+                self.feed(1)
+                self.assertEqual((self.engine.state, self.out.send), (State.FINALIZING, send))
 
     def test_switch_off_discards_and_ignores_audio(self):
         self.dictate()
@@ -315,8 +325,13 @@ class SlowTranscriber:
         self.release.wait(5)
         self.write("after")
 
-    def stop(self, cut, done):
+    def enter(self):
+        self.calls.append("enter")
+
+    def stop(self, cut, done, send=False):
         self.calls.append("stop")
+        if send:
+            self.enter()
         done()
 
     def discard(self):
@@ -336,6 +351,19 @@ class BackgroundTest(unittest.TestCase):
         slow.release.set()
         self.assertTrue(slow.idle.wait(5))
         self.assertEqual(output, ["before"])
+        self.assertEqual(slow.calls, ["discard"])
+
+    def test_no_enter_after_discard(self):
+        slow = SlowTranscriber([].append)
+        worker = app.Background(slow, lambda done: None)
+
+        def stop_during_the_tail(cut, done, send):
+            worker.discard()
+            slow.enter()
+
+        slow.stop = stop_during_the_tail
+        worker.stop(None, lambda: None, True)
+        self.assertTrue(slow.idle.wait(5))
         self.assertEqual(slow.calls, ["discard"])
 
     def test_completion_is_posted_not_run_on_the_worker(self):
@@ -360,6 +388,8 @@ class TypistTest(unittest.TestCase):
         self.caps = Path(temp.name, "caps")
         self.caps.write_text("off")
         self.keys = Path(temp.name, "keys")
+        self.window = Path(temp.name, "window")
+        self.window.write_text("1")
         xset = Path(temp.name, "xset")
         xset.write_text(f'#!/bin/sh\necho "    00: Caps Lock:   $(cat {self.caps})    01: Num"\n')
         xset.chmod(0o755)
@@ -376,6 +406,11 @@ class TypistTest(unittest.TestCase):
         self.fake.write_text(f"""#!/bin/sh
 case $1 in
 getmouselocation) exit 0;;
+getactivewindow) cat {self.window}; exit 0;;
+key)
+    echo "$*" >> {self.keys}
+    echo off > {self.caps}
+    exit 0;;
 keydown)
     echo "$*" >> {self.keys}
     if [ $(cat {self.caps}) = on ]; then echo off; else echo on; fi > {self.caps}
@@ -398,7 +433,8 @@ echo off > {self.caps}
         write = typist.writer("auto")
         write("".join(map(chr, range(0x3000))) + "\ud800")
         speech = Transcriber(FakeSpeech((" ciao\n", .1), (" a\r\nb\t", .2)), write,
-                             "brook start", "brook stop", "it")
+                             "brook start", "brook stop", "brook send", "it", write.begin,
+                             write.enter)
         speech.start()
         speech.audio(silence(1), None)
         speech.stop(None)
@@ -408,6 +444,37 @@ echo off > {self.caps}
             bad = [c for c in text if unicodedata.category(c)[0] == "C"
                    or unicodedata.category(c) in ("Zl", "Zp")]
             self.assertEqual(bad, [])
+        self.assertFalse(self.keys.exists())  # no key besides `type`
+
+    def test_send_presses_enter_after_the_tail(self):
+        self.script('cat > /dev/null; echo typed >> ' + str(self.keys))
+        write = typist.writer("auto")
+        speech = Transcriber(FakeSpeech((" ciao", .1), (" brook", .5), (" send", .8)), write,
+                             "brook start", "brook stop", "brook send", "it", write.begin,
+                             write.enter)
+        speech.start()
+        speech.audio(silence(1), None)
+        speech.stop(None, send=True)
+        self.assertEqual(self.keys.read_text(), "typed\nkey --clearmodifiers Return\n")
+
+    def test_enter_only_in_the_window_that_got_the_text(self):
+        write = typist.writer("auto")
+        with mock.patch("sys.stderr", new=io.StringIO()):
+            write("ciao")
+            self.window.write_text("2")
+            self.assertIn("window changed", write.enter())
+            write.begin()
+            self.window.write_text("")  # unknown
+            self.assertIn("Enter not pressed", write.enter())
+            self.window.write_text("2")
+            self.script("exit 1")
+            write("ciao")
+            self.assertIn("could not be typed", write.enter())
+        self.assertFalse(self.keys.exists())
+        self.caps.write_text("on")
+        write.begin()
+        self.assertIsNone(write.enter())
+        self.assertEqual(self.caps.read_text().strip(), "on")
 
     def test_accents_apostrophes_dashes_and_order(self):
         write = typist.writer("xdotool")
@@ -482,14 +549,20 @@ class ConfigTest(unittest.TestCase):
 
     def test_defaults_are_created(self):
         settings = self.load(None)
-        self.assertEqual(settings["keywords"], {"start": "brook start", "stop": "brook stop"})
+        self.assertEqual(settings["keywords"], {"start": "brook start", "stop": "brook stop",
+                                                "send": "brook send"})
         self.assertEqual(settings["transcription"], {"language": "it", "threads": 4})
+
+    def test_config_without_the_send_phrase(self):
+        settings = self.load('[keywords]\nstart = "brook start"\nstop = "brook stop"')
+        self.assertEqual(settings["keywords"]["send"], "brook send")
 
     def test_errors_name_the_line(self):
         for text, expected in (
                 ('[transcription]\nthreads = "4"', r"line 2 \(threads.*above 0"),
                 ('[keywords]\n\nstart = "Brook!"', r"line 3.*lowercase words"),
                 ('[keywords]\nstop = "brook start"', r"line 2.*different"),
+                ('[keywords]\nsend = "brook stop"', r"line 2.*different"),
                 ('[audio]\nnope = ""', r"line 2.*unknown key"),
                 ("[nope]", r"line 1.*unknown section"),
                 ("[audio]\ndevice = ", r"line 2"),
@@ -518,18 +591,28 @@ class RealModelsTest(unittest.TestCase):
             cls.sentence = speak("today I want to open the terminal and write a small program")
             cls.after = speak("this must never appear")
             cls.start, cls.stop = speak("brook start"), speak("brook stop")
+            cls.send = speak("brook send")
         except (OSError, subprocess.CalledProcessError):
             raise unittest.SkipTest("ffmpeg with flite is not available")
-        cls.recognizers = staticmethod(app.keyword_recognizers("brook start", "brook stop"))
+        cls.recognizers = staticmethod(app.keyword_recognizers("brook start", "brook stop",
+                                                               "brook send"))
         cls.speech = app.speech_model(4)
 
     def test_start_dictate_stop(self):
-        output = []
-        transcribe = Transcriber(self.speech, output.append, "brook start", "brook stop", "en")
+        self.dictate(self.stop, [])
+
+    def test_start_dictate_send(self):
+        self.dictate(self.send, ["enter"])
+
+    def dictate(self, command, expected_keys):
+        output, keys = [], []
+        transcribe = Transcriber(self.speech, output.append, "brook start", "brook stop",
+                                 "brook send", "en", lambda: None, lambda: keys.append("enter"))
         states = []
-        engine = Engine("brook start", "brook stop", self.recognizers, transcribe, states.append)
+        engine = Engine("brook start", "brook stop", "brook send", self.recognizers, transcribe,
+                        states.append)
         # No pause after the start phrase.
-        data = (silence(1) + self.start + self.sentence + silence(1) + self.stop + silence(1.5)
+        data = (silence(1) + self.start + self.sentence + silence(1) + command + silence(1.5)
                 + self.after + silence(3))
         for offset in range(0, len(data), 3200):
             engine.feed(data[offset:offset + 3200])
@@ -538,7 +621,8 @@ class RealModelsTest(unittest.TestCase):
                          text)
         self.assertIn("open the terminal", text)
         self.assertIn("small program", text)
-        for forbidden in ("brook", "stop", "never", "appear", "\n", "\r"):
+        self.assertEqual(keys, expected_keys)
+        for forbidden in ("brook", "stop", "send", "never", "appear", "\n", "\r"):
             self.assertNotIn(forbidden, text.lower())
 
 

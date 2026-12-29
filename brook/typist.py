@@ -19,14 +19,61 @@ SECONDS_PER_CHARACTER = 0.05
 def writer(method, terminal=False):
     """Return write(text), which sanitizes and then prints or types. Exit if it cannot.
 
-    write returns None, or a description (never the text) of what went wrong.
+    write.begin() marks a new dictation; write.enter() presses Enter after it, the only way
+    brook ever does. write and write.enter return None, or a description (never the text)
+    of what went wrong.
     """
-    send = _print if terminal else _window_typer(method)
+    if not terminal:
+        return _window_writer(method)
 
     def write(text):
-        return send(sanitize(text))
+        _print(sanitize(text))
 
+    write.begin = lambda: None
+    write.enter = lambda: _print("\n")
     return write
+
+
+def _window_writer(method):
+    send = _window_typer(method)
+    windows, problems = set(), []  # of the current dictation
+
+    def write(text):
+        windows.add(_active_window())
+        problem = send(sanitize(text))
+        windows.add(_active_window())
+        if problem:
+            problems.append(problem)
+        return problem
+
+    def begin():
+        windows.clear()
+        problems.clear()
+
+    def enter():
+        window = _active_window()
+        if problems:
+            reason = "some text could not be typed"
+        elif window is None or windows - {window}:
+            reason = "the focused window changed or is unknown"
+        else:
+            return _keeping_caps_lock(lambda caps_lock: _run(
+                ["key", "--clearmodifiers", "Return"], "the message was not sent"))
+        message = f"Enter not pressed: {reason}."
+        print(f"\n{message}", file=sys.stderr, flush=True)
+        return message
+
+    write.begin, write.enter = begin, enter
+    return write
+
+
+def _active_window():
+    try:
+        found = subprocess.run(["xdotool", "getactivewindow"], capture_output=True,
+                               timeout=TIMEOUT_SECONDS, start_new_session=True, check=True)
+    except (subprocess.SubprocessError, OSError):
+        return None  # unknown
+    return found.stdout.strip() or None
 
 
 def _print(text):
@@ -66,7 +113,12 @@ def _caps_lock_on():
 
 
 def _xdotool(text):
-    """Type, in capitals if Caps Lock is on, then turn it back on if typing turned it off.
+    """Type, in capitals if Caps Lock is on."""
+    return _keeping_caps_lock(lambda caps_lock: _type(text.upper() if caps_lock else text))
+
+
+def _keeping_caps_lock(action):
+    """Run action(caps_lock), then turn Caps Lock back on if it turned it off.
 
     --clearmodifiers switches Caps Lock off, so the capitals are made here, and xdotool
     3.20160805 never switches it on again.
@@ -74,10 +126,10 @@ def _xdotool(text):
     caps_lock = _caps_lock_on()
     restore_problem = None
     try:
-        problem = _type(text.upper() if caps_lock else text)
+        problem = action(caps_lock)
     finally:  # also after a failure: xdotool may have stopped halfway
         if caps_lock and _caps_lock_on() is False:
-            # The only keys ever pressed besides `type`: fixed here, never from the text.
+            # Keys pressed besides `type`, like Return: fixed here, never from the text.
             restore_problem = _run(["keydown", "Caps_Lock", "keyup", "Caps_Lock"],
                                    "Caps Lock was left off")
     return problem or restore_problem

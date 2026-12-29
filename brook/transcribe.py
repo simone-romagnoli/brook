@@ -38,13 +38,16 @@ def _plain(text):
 class Transcriber:
     """Run one sherpa-onnx stream per dictation and pass the safe text to `write`."""
 
-    def __init__(self, recognizer, write, start_phrase, stop_phrase, language):
+    def __init__(self, recognizer, write, start_phrase, stop_phrase, send_phrase, language,
+                 begin, enter):
         self.recognizer = recognizer
         self.write = write
+        self.begin, self.enter = begin, enter  # a new dictation; the send command
         self.language = language
-        words = stop_phrase.split()
-        # The stop phrase, or its first words, at the very end of the text.
-        endings = "|".join(r"\W+".join(words[:n]) for n in range(len(words), 0, -1))
+        # A stop or send phrase, or its first words, at the very end of the text.
+        endings = "|".join(r"\W+".join(words[:n])
+                           for words in (stop_phrase.split(), send_phrase.split())
+                           for n in range(len(words), 0, -1))
         self.trailing = re.compile(rf"\W*\b(?:{endings})\W*$", re.IGNORECASE)
         self.start_phrase = start_phrase
         beginning = r"\W+".join(start_phrase.split())
@@ -53,6 +56,7 @@ class Transcriber:
         self.wrote_before = False
 
     def start(self):
+        self.begin()
         self.stream = self.recognizer.create_stream()
         self.stream.set_option("language", self.language)
         self.seconds = 0.0  # audio fed to this stream
@@ -65,8 +69,11 @@ class Transcriber:
             self._decode(block)
             self._release(hold_from, self.seconds - HOLD_SECONDS, final=False)
 
-    def stop(self, cut, done=lambda: None):
-        """Finish the dictation, dropping what was said from `cut` seconds on."""
+    def stop(self, cut, done=lambda: None, send=False):
+        """Finish the dictation, dropping what was said from `cut` seconds on.
+
+        With `send`, press Enter once everything is written.
+        """
         if self.stream:
             # Silence flushes the last words out of the model's look-ahead.
             self._decode(FLUSH_SILENCE)
@@ -74,6 +81,8 @@ class Transcriber:
             self._decode(b"")
             self._release(cut, math.inf, final=True)
             self.stream = None
+            if send:
+                self.enter()
         done()
 
     def discard(self):

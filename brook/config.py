@@ -10,6 +10,7 @@ DEFAULT = """\
 [keywords]
 start = "brook start"
 stop = "brook stop"
+send = "brook send"            # stop, then press Enter
 
 [transcription]
 language = "it"
@@ -40,6 +41,7 @@ def _boolean(value):
 RULES = {
     ("keywords", "start"): (_phrase, "lowercase words separated by single spaces"),
     ("keywords", "stop"): (_phrase, "lowercase words separated by single spaces"),
+    ("keywords", "send"): (_phrase, "lowercase words separated by single spaces"),
     ("transcription", "language"): (lambda v: v in ("it", "en", "auto"), '"it", "en" or "auto"'),
     ("transcription", "threads"): (lambda v: type(v) is int and v > 0, "a whole number above 0"),
     ("audio", "device"): (lambda v: isinstance(v, str), "a device name in quotes"),
@@ -104,7 +106,10 @@ def load(path=PATH):
             if not check(value):
                 raise ConfigError(f"{path}: {_line(text, section, key)}: expected {expected}")
             config[section][key] = value
-    if config["keywords"]["start"] == config["keywords"]["stop"]:
-        raise ConfigError(f"{path}: {_line(text, 'keywords', 'stop')}: expected a phrase different "
-                          "from the start phrase")
+    phrases = config["keywords"]
+    for key, others, named in (("stop", ("start",), "start phrase"),
+                               ("send", ("start", "stop"), "start and stop phrases")):
+        if phrases[key] in [phrases[other] for other in others]:
+            raise ConfigError(f"{path}: {_line(text, 'keywords', key)}: expected a phrase "
+                              f"different from the {named}")
     return config

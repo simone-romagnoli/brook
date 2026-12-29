@@ -65,11 +65,12 @@ def load_settings():
 def transcribe_wav(settings, path):
     write = typist.writer(settings["typing"]["method"], terminal=True)
     check_models()
-    start, stop = settings["keywords"]["start"], settings["keywords"]["stop"]
+    start, stop, send = (settings["keywords"][k] for k in ("start", "stop", "send"))
     transcriber = Transcriber(speech_model(settings["transcription"]["threads"]), write, start,
-                              stop, settings["transcription"]["language"])
+                              stop, send, settings["transcription"]["language"], write.begin,
+                              write.enter)
     data = read_wav(path) + bytes(3 * RATE * 2)
-    engine = Engine(start, stop, keyword_recognizers(start, stop), transcriber, status)
+    engine = Engine(start, stop, send, keyword_recognizers(start, stop, send), transcriber, status)
     began = time.perf_counter()
     for offset in range(0, len(data), BLOCK_BYTES):
         engine.feed(data[offset:offset + BLOCK_BYTES])
@@ -95,7 +96,9 @@ def dictate_to_terminal(settings):
     print(f"Loaded in {time.perf_counter() - began:.1f} s.", file=sys.stderr)
     signal.signal(signal.SIGTERM, interrupt)
     print(f"Say '{settings['keywords']['start']}' to dictate, "
-          f"'{settings['keywords']['stop']}' to finish. Ctrl+C to quit.", file=sys.stderr)
+          f"'{settings['keywords']['stop']}' to finish, "
+          f"'{settings['keywords']['send']}' to finish and press Enter. Ctrl+C to quit.",
+          file=sys.stderr)
     try:
         controller.run()
     except KeyboardInterrupt:
@@ -171,7 +174,7 @@ def diagnose():
 
     def models():
         check_models()
-        keyword_recognizers(settings["keywords"]["start"], settings["keywords"]["stop"])
+        keyword_recognizers(*(settings["keywords"][k] for k in ("start", "stop", "send")))
         speech_model(settings["transcription"]["threads"])
 
     failures = 0

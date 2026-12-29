@@ -22,7 +22,9 @@ or to run `uninstall.sh`. Run `install.sh` again to update.
 ## Use
 
 Click where you want to write, say **"brook start"**, speak, say **"brook stop"**.
-brook never presses Enter.
+Say **"brook send"** instead of "brook stop" to also press Enter once everything is typed, for
+example to send a chat message. Enter is not pressed if the focused window changed while the
+text was being typed, or if typing failed. Dictated text alone never presses Enter.
 
 The bar at the top shows the state and switches listening and language (IT/EN). Its **x**
 hides it; click the tray icon to show it again. Right-click the tray icon or the bar to
@@ -55,7 +57,7 @@ uv run diagnostics/download_models.py    # only once
 
 - X11 only: typing on Wayland is not supported.
 - Text appears about 2 s after you speak, in whatever window has the focus by then.
-- Pause briefly before and after "brook stop", or it may be missed.
+- Pause briefly before and after "brook stop" or "brook send", or it may be missed.
 - Punctuation and capitals in Italian are inconsistent.
 - Caps Lock does not reliably give capitals while dictating.
 - Uses about 1.2 GB of RAM.

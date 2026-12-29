@@ -38,15 +38,15 @@ def check_models():
                              "uv run diagnostics/download_models.py")
 
 
-def keyword_recognizers(start, stop):
-    """Return a factory of Vosk recognizers restricted to the two phrases."""
+def keyword_recognizers(start, stop, send):
+    """Return a factory of Vosk recognizers restricted to the three phrases."""
     vosk.SetLogLevel(-1)
     model = vosk.Model(str(VOSK_MODEL))
-    if missing := sorted({w for w in f"{start} {stop}".split()
+    if missing := sorted({w for w in f"{start} {stop} {send}".split()
                           if model.vosk_model_find_word(w) < 0}):
         raise SystemExit(f"Not in the keyword model vocabulary: {', '.join(missing)}. "
                          f"Change the phrases in {config.PATH}.")
-    grammar = f'["{start}", "{stop}", "[unk]"]'  # phrases are validated as plain words
+    grammar = f'["{start}", "{stop}", "{send}", "[unk]"]'  # phrases are validated as plain words
 
     def new():
         recognizer = vosk.KaldiRecognizer(model, RATE, grammar)
@@ -83,6 +83,7 @@ class Background:
         self.generation = 0  # one more at each discard
         self.running = 0  # generation of the call in progress
         self.write, transcriber.write = transcriber.write, self._write
+        self.enter, transcriber.enter = transcriber.enter, self._enter
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -98,8 +99,8 @@ class Background:
     def audio(self, block, hold_from):
         self._queue(self.transcriber.audio, block, hold_from)
 
-    def stop(self, cut, done):
-        self._queue(self.transcriber.stop, cut, lambda: self.post(done))
+    def stop(self, cut, done, send=False):
+        self._queue(self.transcriber.stop, cut, lambda: self.post(done), send)
 
     def discard(self):
         self.generation += 1
@@ -111,6 +112,10 @@ class Background:
     def _write(self, text):
         # No lock: typing can take seconds and switching off must not wait for it.
         if self.running == self.generation and (problem := self.write(text)):
+            self.on_problem(problem)
+
+    def _enter(self):
+        if self.running == self.generation and (problem := self.enter()):
             self.on_problem(problem)
 
     def _run(self):
@@ -149,13 +154,13 @@ class Controller:
     def load(self):
         write = typist.writer(self.settings["typing"]["method"], self.terminal)
         check_models()
-        start, stop = (self.settings["keywords"][k] for k in ("start", "stop"))
-        recognizers = keyword_recognizers(start, stop)
+        start, stop, send = (self.settings["keywords"][k] for k in ("start", "stop", "send"))
+        recognizers = keyword_recognizers(start, stop, send)
         self.transcriber = Transcriber(
-            speech_model(self.settings["transcription"]["threads"]), write, start, stop,
-            self.language)
+            speech_model(self.settings["transcription"]["threads"]), write, start, stop, send,
+            self.language, write.begin, write.enter)
         self.worker = Background(self.transcriber, self.events.put, self._typing_failed)
-        self.engine = Engine(start, stop, recognizers, self.worker, self._state)
+        self.engine = Engine(start, stop, send, recognizers, self.worker, self._state)
 
     def run(self):
         """Handle events until `close`. The microphone is closed on the way out."""

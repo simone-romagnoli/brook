@@ -45,8 +45,9 @@ class Engine:
     its word times count from a sample position we know.
     """
 
-    def __init__(self, start, stop, new_recognizer, transcriber, on_state=lambda state: None):
+    def __init__(self, start, stop, send, new_recognizer, transcriber, on_state=lambda state: None):
         self.start_phrase, self.stop_phrase = start.split(), stop.split()
+        self.send_phrase = send.split()
         self.new_recognizer = new_recognizer
         self.transcriber = transcriber
         self.on_state = on_state
@@ -94,21 +95,27 @@ class Engine:
         if not dictating and self.streak >= CONFIRM_BLOCKS and not final:
             result, final = json.loads(self.recognizer.FinalResult()), True
 
-        found = None
+        found, send = None, False
         if final:
             # A natural final starts a dictation only after enough confirmations.
             if dictating or self.streak >= CONFIRM_BLOCKS:
                 found = find_phrase(result.get("result", []), phrase)
+            # Stop wins if the phrases overlap: when in doubt, Enter is not pressed.
+            if dictating and not found:
+                found = find_phrase(result.get("result", []), self.send_phrase)
+                send = found is not None
             origin = self.origin
             self._reset_recognizer()
 
         if dictating and found:
             self._set(State.FINALIZING)
             cut = origin + round(found[0]["start"] * RATE) - self.dictation_start
-            self.transcriber.stop(max(cut, 0) / RATE, self._finished)
+            self.transcriber.stop(max(cut, 0) / RATE, self._finished, send)
         elif dictating:
             hold_from = None
-            if not final and may_be_stopping(result.get("partial", ""), phrase):
+            partial = result.get("partial", "")
+            if not final and (may_be_stopping(partial, phrase)
+                              or may_be_stopping(partial, self.send_phrase)):
                 self.candidate = self.candidate or self.samples
                 hold_from = (self.candidate - self.dictation_start) / RATE - PARTIAL_LAG_SECONDS
             else:

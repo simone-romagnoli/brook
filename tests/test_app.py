@@ -120,7 +120,7 @@ def loaded_controller():
                                    controller._typing_failed)
     recognizer = mock.Mock(AcceptWaveform=lambda block: False,
                            PartialResult=lambda: '{"partial": ""}')
-    controller.engine = Engine("brook start", "brook stop", lambda: recognizer,
+    controller.engine = Engine("brook start", "brook stop", "brook send", lambda: recognizer,
                                controller.worker, controller._state)
     return controller
 
